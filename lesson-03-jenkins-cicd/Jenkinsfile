@@ -1,0 +1,247 @@
+pipeline {
+  agent any
+
+  options {
+    timestamps()
+    disableConcurrentBuilds()
+  }
+
+  parameters {
+    string(name: 'AWS_REGION', defaultValue: 'eu-north-1', description: 'AWS region for ECR and AWS CLI commands')
+    string(name: 'IMAGE_TAG', defaultValue: '', description: 'Optional image tag. Leave empty to use the Git short SHA.')
+    string(name: 'K8S_NAMESPACE', defaultValue: 'lthms', description: 'Kubernetes namespace for the app')
+    booleanParam(name: 'RUN_TRIVY_SCAN', defaultValue: true, description: 'Scan built images with Trivy before pushing')
+    booleanParam(name: 'DEPLOY_TO_KUBEADM', defaultValue: true, description: 'Deploy manifests to the kubeadm cluster after push')
+  }
+
+  environment {
+    AWS_REGION = "${params.AWS_REGION}"
+    K8S_NAMESPACE = "${params.K8S_NAMESPACE}"
+    // Jenkins credential IDs (create these in Jenkins -> Manage Jenkins -> Credentials)
+    AWS_CREDENTIALS_ID = 'aws-ecr-creds'
+    KUBECONFIG_CREDENTIALS_ID = 'kubeadm-kubeconfig'
+  }
+
+  stages {
+    stage('Checkout') {
+      steps {
+        checkout scm
+        sh '''
+          set -eu
+          echo "Branch/commit info:"
+          git --version
+          git rev-parse --short HEAD
+          ls -la
+        '''
+      }
+    }
+
+    stage('Set Build Metadata') {
+      steps {
+        script {
+          def shortSha = sh(script: "git rev-parse --short HEAD", returnStdout: true).trim()
+          env.IMAGE_TAG = params.IMAGE_TAG?.trim() ? params.IMAGE_TAG.trim() : shortSha
+          env.ECR_REGISTRY = "${sh(script: "aws sts get-caller-identity --query Account --output text", returnStdout: true).trim()}.dkr.ecr.${env.AWS_REGION}.amazonaws.com"
+        }
+        sh '''
+          set -eu
+          echo "IMAGE_TAG=${IMAGE_TAG}"
+          echo "ECR_REGISTRY=${ECR_REGISTRY}"
+          echo "AWS_REGION=${AWS_REGION}"
+        '''
+      }
+    }
+
+    stage('Tool Check') {
+      steps {
+        sh '''
+          set -eu
+          docker --version
+          docker buildx version
+          aws --version
+          kubectl version --client
+          trivy --version || true
+          git --version
+        '''
+      }
+    }
+
+    stage('Build Docker Images (LTHMS)') {
+      steps {
+        sh '''
+          set -eu
+          cd lthms
+
+          # Build all 6 images locally (linux/amd64 to match EC2 kubeadm nodes)
+          SERVICES="frontend patient doctor appointment billing pharmacy"
+          for svc in $SERVICES; do
+            if [ "$svc" = "frontend" ]; then
+              image="lthms-frontend"
+            else
+              image="lthms-${svc}-service"
+            fi
+            echo "==> Building ${ECR_REGISTRY}/${image}:${IMAGE_TAG}"
+            docker buildx build \
+              --platform linux/amd64 \
+              -f "services/${svc}/Dockerfile" \
+              --build-arg "APP_VERSION=${IMAGE_TAG}" \
+              --label "org.opencontainers.image.version=${IMAGE_TAG}" \
+              --label "org.opencontainers.image.source=https://github.com/Lion-Technology-Solutions/kubernetes2026" \
+              -t "${ECR_REGISTRY}/${image}:${IMAGE_TAG}" \
+              --load \
+              .
+          done
+        '''
+      }
+    }
+
+    stage('Trivy Scan (Optional)') {
+      when {
+        expression { return params.RUN_TRIVY_SCAN }
+      }
+      steps {
+        sh '''
+          set -eu
+          # Basic vulnerability scan. In real teams, tune severity/ignore policies and fail thresholds.
+          IMAGES="
+            ${ECR_REGISTRY}/lthms-frontend:${IMAGE_TAG}
+            ${ECR_REGISTRY}/lthms-patient-service:${IMAGE_TAG}
+            ${ECR_REGISTRY}/lthms-doctor-service:${IMAGE_TAG}
+            ${ECR_REGISTRY}/lthms-appointment-service:${IMAGE_TAG}
+            ${ECR_REGISTRY}/lthms-billing-service:${IMAGE_TAG}
+            ${ECR_REGISTRY}/lthms-pharmacy-service:${IMAGE_TAG}
+          "
+
+          for img in $IMAGES; do
+            echo "==> Trivy scan: $img"
+            trivy image --severity HIGH,CRITICAL --no-progress --exit-code 0 "$img"
+          done
+        '''
+      }
+    }
+
+    stage('Push Images to ECR') {
+      steps {
+        withCredentials([usernamePassword(credentialsId: "${AWS_CREDENTIALS_ID}", usernameVariable: 'AWS_ACCESS_KEY_ID', passwordVariable: 'AWS_SECRET_ACCESS_KEY')]) {
+          sh '''
+            set -eu
+            export AWS_DEFAULT_REGION="${AWS_REGION}"
+
+            aws sts get-caller-identity
+
+            # Create repos if missing (idempotent)
+            REPOS="lthms-frontend lthms-patient-service lthms-doctor-service lthms-appointment-service lthms-billing-service lthms-pharmacy-service"
+            for repo in $REPOS; do
+              aws ecr describe-repositories --region "$AWS_REGION" --repository-names "$repo" >/dev/null 2>&1 || \
+                aws ecr create-repository --region "$AWS_REGION" --repository-name "$repo" \
+                  --image-scanning-configuration scanOnPush=true --image-tag-mutability MUTABLE >/dev/null
+            done
+
+            aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$ECR_REGISTRY"
+
+            IMAGES="
+              ${ECR_REGISTRY}/lthms-frontend:${IMAGE_TAG}
+              ${ECR_REGISTRY}/lthms-patient-service:${IMAGE_TAG}
+              ${ECR_REGISTRY}/lthms-doctor-service:${IMAGE_TAG}
+              ${ECR_REGISTRY}/lthms-appointment-service:${IMAGE_TAG}
+              ${ECR_REGISTRY}/lthms-billing-service:${IMAGE_TAG}
+              ${ECR_REGISTRY}/lthms-pharmacy-service:${IMAGE_TAG}
+            "
+            for img in $IMAGES; do
+              echo "==> Pushing $img"
+              docker push "$img"
+            done
+          '''
+        }
+      }
+    }
+
+    stage('Render & Deploy to kubeadm (Optional)') {
+      when {
+        expression { return params.DEPLOY_TO_KUBEADM }
+      }
+      steps {
+        withCredentials([
+          usernamePassword(credentialsId: "${AWS_CREDENTIALS_ID}", usernameVariable: 'AWS_ACCESS_KEY_ID', passwordVariable: 'AWS_SECRET_ACCESS_KEY'),
+          file(credentialsId: "${KUBECONFIG_CREDENTIALS_ID}", variable: 'KUBECONFIG_FILE')
+        ]) {
+          sh '''
+            set -eu
+            export AWS_DEFAULT_REGION="${AWS_REGION}"
+            export KUBECONFIG="$KUBECONFIG_FILE"
+
+            echo "==> Checking cluster access"
+            kubectl config current-context || true
+            kubectl get nodes
+
+            echo "==> Rendering manifests for ECR images"
+            # Render manifests manually (uses current IMAGE_TAG and ECR_REGISTRY)
+            mkdir -p /tmp/lthms-manifests
+            rm -rf /tmp/lthms-manifests
+            cp -r lesson-02-pods-services/templates /tmp/lthms-manifests/templates
+            mkdir -p /tmp/lthms-manifests/manifests
+            while IFS= read -r -d "" file; do
+              rel="${file#/tmp/lthms-manifests/templates/}"
+              mkdir -p "/tmp/lthms-manifests/manifests/$(dirname "$rel")"
+              sed -e "s#__REGISTRY__#${ECR_REGISTRY}#g" -e "s#__TAG__#${IMAGE_TAG}#g" "$file" > "/tmp/lthms-manifests/manifests/$rel"
+            done < <(find /tmp/lthms-manifests/templates -type f -name "*.yaml" -print0)
+
+            echo "==> Ensuring namespace exists"
+            kubectl create namespace "${K8S_NAMESPACE}" --dry-run=client -o yaml | kubectl apply -f -
+
+            echo "==> Refreshing ECR pull secret in namespace ${K8S_NAMESPACE}"
+            kubectl -n "${K8S_NAMESPACE}" create secret docker-registry ecr-pull \
+              --docker-server="${ECR_REGISTRY}" \
+              --docker-username=AWS \
+              --docker-password="$(aws ecr get-login-password --region "${AWS_REGION}")" \
+              --dry-run=client -o yaml | kubectl apply -f -
+            kubectl -n "${K8S_NAMESPACE}" patch serviceaccount default -p '{"imagePullSecrets":[{"name":"ecr-pull"}]}'
+
+            echo "==> Applying manifests"
+            kubectl apply -f /tmp/lthms-manifests/manifests/00-namespace.yaml
+            kubectl apply -f /tmp/lthms-manifests/manifests/10-frontend-pod.yaml
+            kubectl apply -f /tmp/lthms-manifests/manifests/11-backend-pods.yaml
+            kubectl apply -f /tmp/lthms-manifests/manifests/20-services.yaml
+
+            echo "==> Deployment status"
+            kubectl -n "${K8S_NAMESPACE}" get pods -o wide
+            kubectl -n "${K8S_NAMESPACE}" get svc
+          '''
+        }
+      }
+    }
+
+    stage('Post-Deploy Smoke Check') {
+      when {
+        expression { return params.DEPLOY_TO_KUBEADM }
+      }
+      steps {
+        withCredentials([file(credentialsId: "${KUBECONFIG_CREDENTIALS_ID}", variable: 'KUBECONFIG_FILE')]) {
+          sh '''
+            set -eu
+            export KUBECONFIG="$KUBECONFIG_FILE"
+
+            # Simple smoke checks (beginner-friendly)
+            kubectl -n "${K8S_NAMESPACE}" get pods
+            kubectl -n "${K8S_NAMESPACE}" get svc frontend
+            kubectl -n "${K8S_NAMESPACE}" get endpointslices | head -n 20 || true
+
+            echo "Smoke check complete. Open the frontend NodePort on a cluster node: http://<node-public-ip>:30080"
+          '''
+        }
+      }
+    }
+  }
+
+  post {
+    success {
+      echo "Pipeline succeeded. Image tag: ${env.IMAGE_TAG}"
+    }
+    failure {
+      echo "Pipeline failed. Check the stage logs above for the first error."
+    }
+    always {
+      sh 'docker image ls | head -n 20 || true'
+    }
+  }
+}

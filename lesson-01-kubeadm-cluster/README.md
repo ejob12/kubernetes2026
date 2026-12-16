@@ -6,8 +6,8 @@ One script creates three Ubuntu servers on AWS and turns them into a working Kub
 
 | Node | Role | Size |
 |---|---|---|
-| `control-plane` | API server, etcd, scheduler, controller manager | t3.medium (2 vCPU, 4 GiB) |
-| `worker-1`, `worker-2` | Run your Pods | t3.medium |
+| `control-plane` | API server, etcd, scheduler, controller manager | m7i-flex.large (2 vCPU, 8 GiB) |
+| `worker-1`, `worker-2` | Run your Pods | t3.small (2 vCPU, 2 GiB) |
 
 ```
 startup.sh ──► Terraform ──► 3 EC2 servers + VPC + firewall + SSH key
@@ -40,7 +40,7 @@ Your AWS user needs permission to create EC2 instances, VPCs, security groups an
 ```bash
 git clone https://github.com/Lion-Technology-Solutions/kubernetes2026.git
 cd kubernetes2026/lesson-01-kubeadm-cluster
-./startup.sh -n yourname          # -r us-east-2 to pick another region
+./startup.sh -n yourname          # -r eu-north-1 to pick another region
 ```
 
 When it finishes:
@@ -61,7 +61,7 @@ You should see three nodes in `Ready` state.
 
 Type `destroy` to confirm. Terraform deletes the servers, disks, network and SSH key, and the script removes the local kubeconfig and inventory.
 
-**Cost:** about **US$0.14 per hour** while the cluster runs (3 × t3.medium + disks in us-east-1). Always run `./destroy.sh` at the end of the lab. A cluster left running all week costs about US$24.
+**Cost (estimate):** AWS charges while the cluster runs (1 × m7i-flex.large + 2 × t3.small + disks in eu-north-1). Prices vary by region and time, so check the AWS Pricing Calculator or EC2 pricing for exact numbers. Always run `./destroy.sh` at the end of the lab so you stop paying when you are done.
 
 ## Running the steps by hand (what the script does)
 

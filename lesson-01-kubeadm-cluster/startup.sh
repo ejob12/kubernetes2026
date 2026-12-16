@@ -5,14 +5,14 @@
 #
 #   ./startup.sh                 # uses your login name as the student name
 #   ./startup.sh -n jdoe         # choose the name used in AWS resource names
-#   ./startup.sh -r us-east-2    # choose the AWS region
+#   ./startup.sh -r eu-north-1   # choose the AWS region
 #
 # When you finish the lab, run ./destroy.sh so AWS stops charging you.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 student="$(echo "${USER:-student}" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9-' | cut -c1-20)"
-region="us-east-1"
+region="eu-north-1"
 workers=2
 
 while getopts "n:r:w:h" opt; do
@@ -69,6 +69,6 @@ cat <<DONE
   SSH into the control plane:
     $(cd "$here/terraform" && terraform output -raw ssh_control_plane)
 
-  Cost: about US\$0.14 per hour while the 3 servers run.
+  Cost: estimated hourly AWS charge while the 3 servers run (1 x m7i-flex.large + 2 x t3.small, plus disks) in $region. Prices vary by region/time.
   When you finish the lab, run:  ./destroy.sh
 DONE

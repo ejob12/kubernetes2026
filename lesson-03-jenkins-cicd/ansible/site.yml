@@ -1,0 +1,14 @@
+---
+- name: Prepare the Jenkins server (common CI/CD tools)
+  hosts: jenkins
+  become: true
+  gather_facts: true
+  roles:
+    - common
+
+- name: Install and start Jenkins
+  hosts: jenkins
+  become: true
+  gather_facts: false
+  roles:
+    - jenkins

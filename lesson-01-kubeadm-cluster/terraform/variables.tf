@@ -1,7 +1,7 @@
 variable "region" {
   description = "AWS region for the cluster."
   type        = string
-  default     = "us-east-1"
+  default     = "eu-north-1"
 }
 
 variable "student_name" {
@@ -28,13 +28,13 @@ variable "allowed_cidr" {
 variable "control_plane_type" {
   description = "Instance type for the control plane (kubeadm needs at least 2 vCPUs and 2 GiB of memory)."
   type        = string
-  default     = "t3.medium"
+  default     = "m7i-flex.large"
 }
 
 variable "worker_type" {
   description = "Instance type for each worker node."
   type        = string
-  default     = "t3.medium"
+  default     = "t3.small"
 }
 
 variable "worker_count" {

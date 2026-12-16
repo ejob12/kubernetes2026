@@ -13,7 +13,7 @@ if [ -z "$REGION" ] && [ -f .registry.env ]; then
   # shellcheck disable=SC1091
   REGION="$(. ./.registry.env; echo "$REGION")"
 fi
-REGION="${REGION:-$(aws configure get region 2>/dev/null || echo us-east-1)}"
+REGION="${REGION:-$(aws configure get region 2>/dev/null || echo eu-north-1)}"
 
 echo "This deletes these ECR repositories in $REGION and all their images:"
 printf '  %s\n' "${REPOS[@]}"

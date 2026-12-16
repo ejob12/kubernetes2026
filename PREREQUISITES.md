@@ -100,7 +100,7 @@ Never use the root user for labs.
 aws configure
 #   AWS Access Key ID:     <paste>
 #   AWS Secret Access Key: <paste>
-#   Default region name:   us-east-1
+#   Default region name:   eu-north-1
 #   Default output format: json
 
 aws sts get-caller-identity   # shows your account number and user ARN

@@ -1,0 +1,108 @@
+---
+- name: Wait for cloud-init to finish (Ubuntu installs packages on first boot)
+  ansible.builtin.command: cloud-init status --wait
+  changed_when: false
+
+- name: Update apt cache
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Install base packages and CI/CD dependencies
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - curl
+      - gnupg
+      - lsb-release
+      - apt-transport-https
+      - software-properties-common
+      - unzip
+      - git
+      - jq
+      - python3
+      - python3-pip
+      - fontconfig
+      - openjdk-17-jre-headless
+      - docker.io
+    state: present
+
+- name: Enable and start Docker
+  ansible.builtin.systemd:
+    name: docker
+    enabled: true
+    state: started
+
+- name: Add ubuntu user to docker group (for troubleshooting/manual docker commands)
+  ansible.builtin.user:
+    name: ubuntu
+    groups: docker
+    append: true
+
+- name: Add jenkins user to docker group (pipeline needs docker build/push)
+  ansible.builtin.user:
+    name: jenkins
+    groups: docker
+    append: true
+  register: jenkins_user_group
+  failed_when: false
+
+- name: Install kubectl (same major line used in this course)
+  ansible.builtin.get_url:
+    url: https://dl.k8s.io/release/v1.37.0/bin/linux/amd64/kubectl
+    dest: /usr/local/bin/kubectl
+    mode: "0755"
+
+- name: Check whether AWS CLI v2 is already installed
+  ansible.builtin.command: /usr/local/bin/aws --version
+  register: awscli_check
+  changed_when: false
+  failed_when: false
+
+- name: Download AWS CLI v2 installer
+  ansible.builtin.get_url:
+    url: https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip
+    dest: /tmp/awscliv2.zip
+    mode: "0644"
+  when: awscli_check.rc != 0
+
+- name: Unpack AWS CLI v2 installer
+  ansible.builtin.unarchive:
+    src: /tmp/awscliv2.zip
+    dest: /tmp
+    remote_src: true
+  when: awscli_check.rc != 0
+
+- name: Install AWS CLI v2
+  ansible.builtin.command: /tmp/aws/install --update
+  when: awscli_check.rc != 0
+  changed_when: true
+
+- name: Install Trivy (image vulnerability scanner) if not already installed
+  ansible.builtin.shell: |
+    set -euo pipefail
+    if command -v trivy >/dev/null 2>&1; then
+      exit 0
+    fi
+    curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+  args:
+    executable: /bin/bash
+  changed_when: false
+
+- name: Show installed tool versions
+  ansible.builtin.shell: |
+    set -euo pipefail
+    echo "java: $(java -version 2>&1 | head -n 1)"
+    echo "docker: $(docker --version)"
+    echo "kubectl: $(kubectl version --client --short 2>/dev/null || kubectl version --client=true -o yaml | head -n 5)"
+    echo "aws: $(aws --version 2>&1)"
+    echo "trivy: $(trivy --version | head -n 1)"
+    echo "git: $(git --version)"
+  args:
+    executable: /bin/bash
+  register: tool_versions
+  changed_when: false
+
+- name: Print tool versions
+  ansible.builtin.debug:
+    var: tool_versions.stdout_lines

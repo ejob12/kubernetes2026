@@ -1,0 +1,67 @@
+---
+- name: Ensure Jenkins apt keyring directory exists
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Download Jenkins repository GPG key
+  ansible.builtin.get_url:
+    url: https://pkg.jenkins.io/debian-stable/jenkins.io-2023.key
+    dest: /etc/apt/keyrings/jenkins-keyring.asc
+    mode: "0644"
+
+- name: Add Jenkins apt repository
+  ansible.builtin.apt_repository:
+    repo: "deb [signed-by=/etc/apt/keyrings/jenkins-keyring.asc] https://pkg.jenkins.io/debian-stable binary/"
+    filename: jenkins
+    state: present
+
+- name: Install Jenkins
+  ansible.builtin.apt:
+    name: jenkins
+    state: present
+    update_cache: true
+
+- name: Ensure Jenkins is enabled and started
+  ansible.builtin.systemd:
+    name: jenkins
+    enabled: true
+    state: started
+
+- name: Add jenkins user to docker group (after Jenkins package creates the user)
+  ansible.builtin.user:
+    name: jenkins
+    groups: docker
+    append: true
+
+- name: Restart Jenkins to pick up docker group membership
+  ansible.builtin.systemd:
+    name: jenkins
+    state: restarted
+
+- name: Wait for Jenkins to listen on port 8080
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: 8080
+    delay: 5
+    timeout: 180
+
+- name: Check if initial admin password file exists
+  ansible.builtin.stat:
+    path: /var/lib/jenkins/secrets/initialAdminPassword
+  register: jenkins_admin_password_file
+
+- name: Read initial Jenkins admin password
+  ansible.builtin.slurp:
+    src: /var/lib/jenkins/secrets/initialAdminPassword
+  register: jenkins_admin_password
+  when: jenkins_admin_password_file.stat.exists
+
+- name: Show Jenkins unlock instructions
+  ansible.builtin.debug:
+    msg:
+      - "Jenkins is installed and running on port 8080."
+      - "Open: http://{{ ansible_host }}:8080"
+      - "Initial admin password (use this on first login): {{ (jenkins_admin_password.content | b64decode | trim) if jenkins_admin_password_file.stat.exists else 'NOT FOUND - check /var/lib/jenkins/secrets/initialAdminPassword' }}"
+      - "After login: install suggested plugins, then create a Pipeline job using lesson-03-jenkins-cicd/Jenkinsfile from this repo."

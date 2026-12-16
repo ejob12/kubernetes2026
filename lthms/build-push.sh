@@ -8,7 +8,7 @@
 #
 # Options
 #   -u USER        Docker Hub user or organisation (or set DOCKERHUB_USER)
-#   -r REGION      AWS region for ECR (default: your AWS CLI region, else us-east-1)
+#   -r REGION      AWS region for ECR (default: your AWS CLI region, else eu-north-1)
 #   -t TAG         image tag / app version (default 1.0.0)
 #   -m REGISTRY    which registry the generated manifests pull from: dockerhub or ecr
 #                  (default: dockerhub when pushed there, else ecr)
@@ -23,7 +23,7 @@ cd "$(dirname "$0")"
 SERVICES=(frontend patient doctor appointment billing pharmacy)
 DOCKERHUB_USER="${DOCKERHUB_USER:-}"
 REGION="${AWS_REGION:-$(aws configure get region 2>/dev/null || true)}"
-REGION="${REGION:-us-east-1}"
+REGION="${REGION:-eu-north-1}"
 TAG="${TAG:-1.0.0}"
 PLATFORM="linux/amd64"
 MANIFEST_REGISTRY=""
