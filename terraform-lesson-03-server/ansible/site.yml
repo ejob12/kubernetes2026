@@ -1,0 +1,7 @@
+---
+- name: Install and configure the cloud workstation for Lessons 1-3
+  hosts: workstation
+  become: true
+  gather_facts: true
+  roles:
+    - workstation
