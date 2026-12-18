@@ -68,7 +68,7 @@ This is normal and is a good lesson in cloud networking.
 You need Terraform, Ansible, AWS CLI, and curl installed locally.
 
 ```bash
-cd ~/kubernetes2026/terraform-lesson-03-server
+cd ~/kubernetes2026/terraform-lesson-04-server
 ./startup.sh -n <yourname>
 ```
 
@@ -104,20 +104,20 @@ Copy the SSH command.
 You can also get the SSH command directly from Terraform:
 
 ```bash
-cd ~/kubernetes2026/terraform-lesson-03-server/terraform
+cd ~/kubernetes2026/terraform-lesson-04-server/terraform
 terraform output -raw ssh_command
 ```
 
 Expected output:
 
 ```text
-ssh -i /home/hp/kubernetes2026/terraform-lesson-03-server/ansible/<name>.pem ubuntu@<public-ip>
+ssh -i /home/hp/kubernetes2026/terraform-lesson-04-server/ansible/<name>.pem ubuntu@<public-ip>
 ```
 
 Use that command to log into the workstation:
 
 ```bash
-ssh -i /home/hp/kubernetes2026/terraform-lesson-03-server/ansible/<name>.pem ubuntu@<public-ip>
+ssh -i /home/hp/kubernetes2026/terraform-lesson-04-server/ansible/<name>.pem ubuntu@<public-ip>
 ```
 
 ---
@@ -361,7 +361,7 @@ cd ~/kubernetes2026/lthms
 From your local machine:
 
 ```bash
-cd ~/kubernetes2026/terraform-lesson-03-server
+cd ~/kubernetes2026/terraform-lesson-04-server
 ./destroy.sh
 ```
 

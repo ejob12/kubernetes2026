@@ -23,7 +23,7 @@ provider "aws" {
   default_tags {
     tags = {
       Project = "liontech-k8s-course"
-      Lesson  = "lesson-03-workstation"
+      Lesson  = "lesson-04-workstation"
       Managed = "terraform"
       Student = var.student_name
     }
